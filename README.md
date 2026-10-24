@@ -1,10 +1,25 @@
 # Advanced Multi-Level Cache Simulator
 
-> A high-fidelity, production-quality CPU cache hierarchy simulator written in modern C++17.
-> Designed to model real-world memory subsystem behavior with configurable topology,
-> multiple replacement policies, and detailed cycle-accurate performance metrics.
+> A trace-driven two-level CPU cache simulator in C++17 with configurable geometry,
+> replacement and write policies, write-back traffic modelling, AMAT/cycle estimates,
+> unit tests, and a multithreaded design-space sweep.
 
 ---
+
+## Testing and parallel sweep
+
+```bash
+make test                                   # 30 hand-computed checks (LRU/FIFO, Belady's anomaly,
+                                            # dirty write-backs, write-through, NWA, seeded RANDOM)
+python3 tools/gen_trace.py 2000000 traces/synthetic.trace
+./cache_sim configs/default.cfg traces/synthetic.trace --sweep=4
+```
+
+`--sweep` simulates 48 configurations (L1 8-64 KB x 1-8 way x LRU/FIFO/RANDOM) on a thread pool,
+runs the same sweep on one thread, and fails if the two disagree. On a 4-core machine with a
+2M-access trace it ran in 4.7 s serial vs 1.9 s parallel (2.5x). Dirty L1 evictions are written
+to L2 and dirty L2 evictions to DRAM, and both are charged cycles; write-through charges a DRAM
+write on every store (no write buffer). RANDOM replacement uses a fixed `SEED` so runs repeat.
 
 ## Table of Contents
 
@@ -25,8 +40,9 @@
 ## Overview
 
 This project simulates a two-level CPU memory hierarchy (`CPU → L1 → L2 → Main Memory`)
-with configurable cache geometry, replacement policies, and write strategies. It is built to
-accurately reproduce cache behavior seen in real processors (e.g., x86-64, ARM Cortex-A, NVIDIA GPU SMs).
+with configurable cache geometry, replacement policies, and write strategies. It models the
+behaviour of a conventional CPU cache hierarchy; timing is a simple latency-sum model
+(no pipeline overlap, MSHRs, prefetching or coherence).
 
 The simulator accepts memory trace files, processes every read/write access through the
 hierarchy, and produces detailed statistics including hit/miss rates per level, AMAT, total
