@@ -147,9 +147,7 @@ SimConfig ConfigParser::parse(const std::string& filePath) {
 void ConfigParser::validate(const SimConfig& cfg) {
     auto isPow2 = [](uint64_t v){ return v && !(v & (v-1)); };
 
-    if (!isPow2(cfg.l1Size))  throw std::invalid_argument("L1_SIZE must be power of 2");
     if (!isPow2(cfg.l1Block)) throw std::invalid_argument("L1_BLOCK must be power of 2");
-    if (!isPow2(cfg.l2Size))  throw std::invalid_argument("L2_SIZE must be power of 2");
     if (!isPow2(cfg.l2Block)) throw std::invalid_argument("L2_BLOCK must be power of 2");
     if (cfg.l1Assoc == 0)     throw std::invalid_argument("L1_ASSOC must be > 0");
     if (cfg.l2Assoc == 0)     throw std::invalid_argument("L2_ASSOC must be > 0");
@@ -157,6 +155,14 @@ void ConfigParser::validate(const SimConfig& cfg) {
         throw std::invalid_argument("L1 cache too small for given block/assoc");
     if (cfg.l2Size < cfg.l2Block * cfg.l2Assoc)
         throw std::invalid_argument("L2 cache too small for given block/assoc");
+    auto setsOk = [&](uint64_t size, uint32_t block, uint32_t assoc) {
+        uint64_t setBytes = uint64_t(block) * assoc;
+        return size % setBytes == 0 && isPow2(size / setBytes);
+    };
+    if (!setsOk(cfg.l1Size, cfg.l1Block, cfg.l1Assoc))
+        throw std::invalid_argument("L1_SIZE / (L1_BLOCK * L1_ASSOC) must be a power of 2");
+    if (!setsOk(cfg.l2Size, cfg.l2Block, cfg.l2Assoc))
+        throw std::invalid_argument("L2_SIZE / (L2_BLOCK * L2_ASSOC) must be a power of 2");
 }
 
 // ─────────────────────────────────────────────────────────────

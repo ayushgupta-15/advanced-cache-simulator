@@ -42,12 +42,17 @@ Cache::Cache(const std::string& levelName,
 {
     if (!isPowerOfTwo(blockSize))
         throw std::invalid_argument(name_ + ": block size must be a power of 2");
-    if (!isPowerOfTwo(cacheSize))
-        throw std::invalid_argument(name_ + ": cache size must be a power of 2");
-    if (cacheSize < blockSize * associativity)
+    if (associativity == 0)
+        throw std::invalid_argument(name_ + ": associativity must be > 0");
+    const uint64_t setBytes = uint64_t(blockSize) * associativity;
+    if (cacheSize < setBytes)
         throw std::invalid_argument(name_ + ": cache too small for given assoc/block");
+    // Only the set count has to be a power of 2 (it is the index field);
+    // e.g. a 3-way cache of 192 B is fine.
+    if (cacheSize % setBytes != 0 || !isPowerOfTwo(cacheSize / setBytes))
+        throw std::invalid_argument(name_ + ": size / (block * assoc) must be a power of 2");
 
-    numSets_    = static_cast<uint32_t>(cacheSize / (blockSize * associativity));
+    numSets_    = static_cast<uint32_t>(cacheSize / setBytes);
     offsetBits_ = log2i(blockSize);
     indexBits_  = log2i(numSets_);
 
