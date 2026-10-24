@@ -46,6 +46,9 @@ public:
     void runTrace       (const std::string& traceFile);
     void runBenchmark   (const std::string& traceFile);
     void runCompare     (const std::string& traceFile);
+    // Simulate every (L1 size, associativity, policy) point on a thread pool,
+    // time it against a single thread, and check both give identical results.
+    void runSweep       (const std::string& traceFile, unsigned threads);
 
     // ── Output ──────────────────────────────────────────────
     static void printResult (const SimResult& r);

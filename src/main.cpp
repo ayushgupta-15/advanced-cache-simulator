@@ -27,6 +27,7 @@ static void usage(const char* prog) {
         << Color::BOLD << "Options:\n" << Color::RESET
         << "  --benchmark    Run all policies in parallel and time them\n"
         << "  --compare      Run and compare all replacement policies\n"
+        << "  --sweep[=N]    Sweep L1 size/assoc/policy on N threads (default: all cores)\n"
         << "  --help         Show this message\n\n"
         << Color::BOLD << "Examples:\n" << Color::RESET
         << "  " << prog << " configs/default.cfg traces/sample.trace\n"
@@ -47,11 +48,23 @@ int main(int argc, char* argv[]) {
     bool flagBenchmark = false;
     bool flagCompare   = false;
     bool flagHelp      = false;
+    bool flagSweep     = false;
+    unsigned sweepThreads = 0;
 
     for (int i = 3; i < argc; ++i) {
         if (std::strcmp(argv[i], "--benchmark") == 0) flagBenchmark = true;
         else if (std::strcmp(argv[i], "--compare")   == 0) flagCompare   = true;
         else if (std::strcmp(argv[i], "--help")      == 0) flagHelp      = true;
+        else if (std::strncmp(argv[i], "--sweep", 7) == 0) {
+            flagSweep = true;
+            if (argv[i][7] == '=') sweepThreads = static_cast<unsigned>(std::atoi(argv[i] + 8));
+            else if (argv[i][7] != '\0') {
+                std::cerr << Color::RED << "Unknown option: " << argv[i]
+                          << Color::RESET << "\n";
+                usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+        }
         else {
             std::cerr << Color::RED << "Unknown option: " << argv[i]
                       << Color::RESET << "\n";
@@ -77,7 +90,9 @@ int main(int argc, char* argv[]) {
         // ── Run simulation ───────────────────────────────────
         Simulator sim(cfg);
 
-        if (cfg.benchmarkMode)
+        if (flagSweep)
+            sim.runSweep(traceFile, sweepThreads);
+        else if (cfg.benchmarkMode)
             sim.runBenchmark(traceFile);
         else if (cfg.compareMode)
             sim.runCompare(traceFile);

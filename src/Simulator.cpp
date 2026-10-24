@@ -434,6 +434,88 @@ void Simulator::runBenchmark(const std::string& traceFile) {
 }
 
 // ─────────────────────────────────────────────────────────────
+//  runSweep  –  parallel design-space sweep
+// ─────────────────────────────────────────────────────────────
+namespace {
+struct SweepPoint {
+    uint64_t          l1Size;
+    uint32_t          l1Assoc;
+    ReplacementPolicy policy;
+    const char*       policyName;
+};
+}
+
+void Simulator::runSweep(const std::string& traceFile, unsigned threads) {
+    banner();
+    auto trace = loadTrace(traceFile);
+
+    if (threads == 0) threads = std::max(1u, std::thread::hardware_concurrency());
+
+    std::vector<SweepPoint> points;
+    for (uint64_t size : {8192ull, 16384ull, 32768ull, 65536ull})
+        for (uint32_t assoc : {1u, 2u, 4u, 8u})
+            for (auto [rp, nm] : {std::pair{ReplacementPolicy::LRU,    "LRU"},
+                                  std::pair{ReplacementPolicy::FIFO,   "FIFO"},
+                                  std::pair{ReplacementPolicy::RANDOM, "RANDOM"}})
+                points.push_back({size, assoc, rp, nm});
+
+    std::cout << "  Sweep: " << points.size() << " configurations x "
+              << trace.size() << " accesses\n";
+
+    // Each worker claims the next point from an atomic counter. Points are
+    // independent (own caches, shared read-only trace), so no locking is needed.
+    auto sweep = [&](unsigned nThreads, double& ms) {
+        std::vector<SimResult> out(points.size());
+        std::atomic<size_t> next{0};
+        auto worker = [&]() {
+            for (size_t i; (i = next.fetch_add(1)) < points.size();) {
+                SimConfig c = cfg_;
+                c.l1Size  = points[i].l1Size;
+                c.l1Assoc = points[i].l1Assoc;
+                std::string label = std::to_string(points[i].l1Size / 1024) + "KB/"
+                                  + std::to_string(points[i].l1Assoc) + "-way/"
+                                  + points[i].policyName;
+                out[i] = Simulator(c).run(trace, points[i].policy, label);
+            }
+        };
+        auto t0 = std::chrono::high_resolution_clock::now();
+        std::vector<std::thread> pool;
+        for (unsigned t = 0; t < nThreads; ++t) pool.emplace_back(worker);
+        for (auto& t : pool) t.join();
+        ms = std::chrono::duration<double, std::milli>(
+                 std::chrono::high_resolution_clock::now() - t0).count();
+        return out;
+    };
+
+    double serialMs = 0, parallelMs = 0;
+    auto serial   = sweep(1, serialMs);
+    auto parallel = sweep(threads, parallelMs);
+
+    // Parallel execution must not change any result
+    bool same = true;
+    for (size_t i = 0; i < points.size(); ++i)
+        same &= serial[i].totalCycles == parallel[i].totalCycles
+             && serial[i].l1Stats.hits() == parallel[i].l1Stats.hits();
+
+    size_t best = 0;
+    for (size_t i = 1; i < parallel.size(); ++i)
+        if (parallel[i].amat < parallel[best].amat) best = i;
+
+    std::cout << std::fixed << std::setprecision(1)
+              << "\n  1 thread   : " << serialMs   << " ms\n"
+              << "  " << threads << " threads  : " << parallelMs << " ms"
+              << "  (" << std::setprecision(2) << serialMs / parallelMs
+              << "x speedup)\n"
+              << "  Results identical to serial run: " << (same ? "yes" : "NO") << "\n"
+              << "  Best AMAT: " << parallel[best].policyName << "  ("
+              << std::setprecision(3) << parallel[best].amat << " cycles)\n";
+
+    std::filesystem::create_directories("results");
+    exportCSV(parallel, "results/sweep_results.csv");
+    if (!same) throw std::runtime_error("parallel sweep disagrees with serial sweep");
+}
+
+// ─────────────────────────────────────────────────────────────
 //  runCompare  –  side-by-side policy comparison table
 // ─────────────────────────────────────────────────────────────
 void Simulator::runCompare(const std::string& traceFile) {
