@@ -159,12 +159,28 @@ void Simulator::processAccess(const MemoryAccess& ma,
         }
         // L1 miss
         writebackL1Victim(r1);
-        AccessResult r2 = l2.write(ma.address, timestamp);
-        cycles += l2.accessLatency();
-        if (!r2.hit) cycles += cfg_.memLatency;
-        if (r2.evicted && r2.victimDirty) {
-            cycles += cfg_.memLatency;
-            ++memWrites;
+        if (cfg_.writeAllocPolicy == WriteAllocPolicy::WRITE_ALLOCATE) {
+            // Fetch the block into L1: L2 sees a read and stays clean
+            AccessResult r2 = l2.read(ma.address, timestamp);
+            cycles += l2.accessLatency();
+            if (!r2.hit) cycles += cfg_.memLatency;
+            if (r2.evicted && r2.victimDirty) {
+                cycles += cfg_.memLatency;
+                ++memWrites;
+            }
+            if (cfg_.writePolicy == WritePolicy::WRITE_THROUGH) {
+                l2.write(ma.address, timestamp);
+                cycles += l2.accessLatency();
+            }
+        } else {
+            // No-write-allocate: the write goes straight to L2
+            AccessResult r2 = l2.write(ma.address, timestamp);
+            cycles += l2.accessLatency();
+            if (!r2.hit) cycles += cfg_.memLatency;
+            if (r2.evicted && r2.victimDirty) {
+                cycles += cfg_.memLatency;
+                ++memWrites;
+            }
         }
     }
 }
