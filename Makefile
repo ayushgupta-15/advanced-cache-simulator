@@ -43,6 +43,17 @@ debug: CXXFLAGS += -g -DDEBUG -O0 -fsanitize=address,undefined
 debug: LDFLAGS  += -fsanitize=address,undefined
 debug: all
 
+# Unit tests (everything except main.cpp)
+TEST_BIN  := tests/test_cache
+LIB_SRCS  := $(filter-out $(SRC_DIR)/main.cpp, $(SRCS))
+
+.PHONY: test
+test: $(TEST_BIN)
+	./$(TEST_BIN)
+
+$(TEST_BIN): tests/test_cache.cpp $(LIB_SRCS) $(wildcard $(INC_DIR)/*.h)
+	$(CXX) $(CXXFLAGS) -I$(INC_DIR) tests/test_cache.cpp $(LIB_SRCS) -o $@ $(LDFLAGS)
+
 .PHONY: run
 run: all
 	./$(BIN) configs/default.cfg traces/sample.trace
@@ -57,7 +68,7 @@ benchmark: all
 
 .PHONY: clean
 clean:
-	@rm -rf $(OBJ_DIR) $(BIN) results/
+	@rm -rf $(OBJ_DIR) $(BIN) $(TEST_BIN) results/
 	@echo "  ✔   Clean complete"
 
 .PHONY: help
@@ -65,6 +76,7 @@ help:
 	@echo ""
 	@echo "  make              – Build the simulator (optimised)"
 	@echo "  make debug        – Build with ASAN / UBSAN"
+	@echo "  make test         – Build + run the unit tests"
 	@echo "  make run          – Build + run with sample trace"
 	@echo "  make compare      – Build + run in compare mode"
 	@echo "  make benchmark    – Build + run in benchmark mode"
