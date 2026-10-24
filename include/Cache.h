@@ -73,7 +73,8 @@ public:
           uint32_t          accessLatency,
           ReplacementPolicy rpolicy,
           WritePolicy       wpolicy,
-          WriteAllocPolicy  wapolicy);
+          WriteAllocPolicy  wapolicy,
+          uint32_t          seed = 1);
 
     // ── Primary interface ───────────────────────────────────
     bool read (uint64_t address, uint64_t timestamp);

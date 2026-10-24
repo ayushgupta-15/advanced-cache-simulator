@@ -28,7 +28,8 @@ Cache::Cache(const std::string& levelName,
              uint32_t          accessLatency,
              ReplacementPolicy rpolicy,
              WritePolicy       wpolicy,
-             WriteAllocPolicy  wapolicy)
+             WriteAllocPolicy  wapolicy,
+             uint32_t          seed)
     : name_(levelName)
     , cacheSize_(cacheSize)
     , blockSize_(blockSize)
@@ -37,7 +38,7 @@ Cache::Cache(const std::string& levelName,
     , rPolicy_(rpolicy)
     , wPolicy_(wpolicy)
     , waPolicy_(wapolicy)
-    , rng_(std::random_device{}())
+    , rng_(seed)
 {
     if (!isPowerOfTwo(blockSize))
         throw std::invalid_argument(name_ + ": block size must be a power of 2");

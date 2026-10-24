@@ -125,6 +125,7 @@ SimConfig ConfigParser::parse(const std::string& filePath) {
 
     // Main memory
     if (auto* v = getOrDefault("MEMORY_LATENCY")) cfg.memLatency = parseU32(*v);
+    if (auto* v = getOrDefault("SEED"))           cfg.seed       = parseU32(*v);
 
     // Replacement / write policies
     if (auto* v = getOrDefault("POLICY"))         cfg.replacementPolicy = parseRP(*v);

@@ -24,6 +24,9 @@ struct SimConfig {
     // Main memory
     uint32_t memLatency   = 100;
 
+    // RNG seed for RANDOM replacement (fixed so runs are reproducible)
+    uint32_t seed         = 1;
+
     // Policies
     ReplacementPolicy replacementPolicy = ReplacementPolicy::LRU;
     WritePolicy       writePolicy       = WritePolicy::WRITE_BACK;

@@ -177,11 +177,11 @@ SimResult Simulator::run(const std::vector<MemoryAccess>& trace,
 {
     Cache l1("L1", cfg_.l1Size, cfg_.l1Block, cfg_.l1Assoc,
              cfg_.l1Latency, overridePolicy,
-             cfg_.writePolicy, cfg_.writeAllocPolicy);
+             cfg_.writePolicy, cfg_.writeAllocPolicy, cfg_.seed);
 
     Cache l2("L2", cfg_.l2Size, cfg_.l2Block, cfg_.l2Assoc,
              cfg_.l2Latency, overridePolicy,
-             cfg_.writePolicy, cfg_.writeAllocPolicy);
+             cfg_.writePolicy, cfg_.writeAllocPolicy, cfg_.seed);
 
     uint64_t cycles = 0;
     uint64_t ts     = 0;
