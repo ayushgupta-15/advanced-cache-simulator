@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make
+      - name: Unit tests
+        run: make test
+      - name: Unit tests under ASan/UBSan
+        run: |
+          g++ -std=c++17 -g -O1 -fsanitize=address,undefined -Iinclude \
+              tests/test_cache.cpp src/Cache.cpp src/Config.cpp src/Simulator.cpp \
+              -lpthread -o tests/test_cache_asan
+          ./tests/test_cache_asan
+      - name: Smoke run
+        run: ./cache_sim configs/default.cfg traces/sample.trace --compare

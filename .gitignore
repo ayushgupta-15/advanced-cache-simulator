@@ -2,3 +2,4 @@
 cache_sim
 build/
 tests/test_cache
+tests/test_cache_asan
