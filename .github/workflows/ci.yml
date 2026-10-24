@@ -21,3 +21,5 @@ jobs:
           ./tests/test_cache_asan
       - name: Smoke run
         run: ./cache_sim configs/default.cfg traces/sample.trace --compare
+      - name: Parallel sweep matches serial
+        run: ./cache_sim configs/default.cfg traces/large.trace --sweep=4
