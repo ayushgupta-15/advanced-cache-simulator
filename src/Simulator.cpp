@@ -132,6 +132,13 @@ void Simulator::processAccess(const MemoryAccess& ma,
         }
     };
 
+    // Write-through has no write buffer: every write also reaches DRAM.
+    auto writeThrough = [&]() {
+        l2.write(ma.address, timestamp);
+        cycles += l2.accessLatency() + cfg_.memLatency;
+        ++memWrites;
+    };
+
     if (ma.type == 'R') {
         AccessResult r1 = l1.read(ma.address, timestamp);
         cycles += l1.accessLatency();
@@ -151,9 +158,7 @@ void Simulator::processAccess(const MemoryAccess& ma,
         cycles += l1.accessLatency();
         if (r1.hit) {
             if (cfg_.writePolicy == WritePolicy::WRITE_THROUGH) {
-                // Must propagate to L2
-                l2.write(ma.address, timestamp);
-                cycles += l2.accessLatency();
+                writeThrough();
             }
             return;
         }
@@ -168,12 +173,12 @@ void Simulator::processAccess(const MemoryAccess& ma,
                 cycles += cfg_.memLatency;
                 ++memWrites;
             }
-            if (cfg_.writePolicy == WritePolicy::WRITE_THROUGH) {
-                l2.write(ma.address, timestamp);
-                cycles += l2.accessLatency();
-            }
+            if (cfg_.writePolicy == WritePolicy::WRITE_THROUGH)
+                writeThrough();
+        } else if (cfg_.writePolicy == WritePolicy::WRITE_THROUGH) {
+            writeThrough();
         } else {
-            // No-write-allocate: the write goes straight to L2
+            // Write-back, no-write-allocate: the write goes straight to L2
             AccessResult r2 = l2.write(ma.address, timestamp);
             cycles += l2.accessLatency();
             if (!r2.hit) cycles += cfg_.memLatency;
