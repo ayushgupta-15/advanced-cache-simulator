@@ -40,6 +40,16 @@ struct CacheSet {
 };
 
 // ─────────────────────────────────────────────────────────────
+//  AccessResult  –  outcome of one access, including any victim
+// ─────────────────────────────────────────────────────────────
+struct AccessResult {
+    bool     hit          = false;
+    bool     evicted      = false;   // a valid line was replaced
+    bool     victimDirty  = false;   // ...and it must be written back
+    uint64_t victimAddr   = 0;       // block address of the victim
+};
+
+// ─────────────────────────────────────────────────────────────
 //  CacheStats  –  per-level statistics
 // ─────────────────────────────────────────────────────────────
 struct CacheStats {
@@ -51,6 +61,7 @@ struct CacheStats {
     uint64_t writeMisses = 0;
     uint64_t evictions   = 0;
     uint64_t dirtyEvict  = 0;   // dirty-line write-backs
+    uint64_t wbReceived  = 0;   // write-backs absorbed from the level above
 
     uint64_t hits()   const { return readHits   + writeHits;   }
     uint64_t misses() const { return readMisses  + writeMisses; }
@@ -77,8 +88,12 @@ public:
           uint32_t          seed = 1);
 
     // ── Primary interface ───────────────────────────────────
-    bool read (uint64_t address, uint64_t timestamp);
-    bool write(uint64_t address, uint64_t timestamp);
+    AccessResult read (uint64_t address, uint64_t timestamp);
+    AccessResult write(uint64_t address, uint64_t timestamp);
+
+    // Absorb a dirty block evicted from the level above. Not counted as a
+    // program access; allocates the block (dirty) if it is not present.
+    AccessResult absorbWriteback(uint64_t address, uint64_t timestamp);
 
     // ── Accessors ───────────────────────────────────────────
     const CacheStats& stats()       const { return stats_; }
@@ -118,7 +133,7 @@ private:
                        uint32_t& setIdx, uint32_t& offset) const;
     int      findLine (const CacheSet& s, uint64_t tag)    const;
     int      selectVictim(CacheSet& s, uint64_t timestamp);
-    void     install   (CacheSet& s, int way, uint64_t tag,
-                        bool dirty, uint64_t timestamp);
+    void     install   (CacheSet& s, uint32_t setIdx, int way, uint64_t tag,
+                        bool dirty, uint64_t timestamp, AccessResult& res);
     void     updateLRU (CacheSet& s, int way, uint64_t timestamp);
 };

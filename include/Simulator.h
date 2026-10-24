@@ -25,6 +25,7 @@ struct SimResult {
     CacheStats        l2Stats;
     uint64_t          totalCycles    = 0;
     uint64_t          stallCycles    = 0;
+    uint64_t          memWrites      = 0;     // dirty blocks written to DRAM
     double            amat           = 0.0;   // Average Memory Access Time
     double            runtimeMs      = 0.0;   // wall-clock time (benchmark)
 };
@@ -61,7 +62,8 @@ private:
     void processAccess(const MemoryAccess& ma,
                        Cache& l1, Cache& l2,
                        uint64_t timestamp,
-                       uint64_t& cycles);
+                       uint64_t& cycles,
+                       uint64_t& memWrites);
 
     // ── AMAT formula ─────────────────────────────────────────
     static double computeAMAT(const SimResult& r,

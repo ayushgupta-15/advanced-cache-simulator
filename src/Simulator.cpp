@@ -118,25 +118,38 @@ std::vector<MemoryAccess> Simulator::loadTrace(const std::string& path) {
 void Simulator::processAccess(const MemoryAccess& ma,
                                Cache& l1, Cache& l2,
                                uint64_t timestamp,
-                               uint64_t& cycles)
+                               uint64_t& cycles,
+                               uint64_t& memWrites)
 {
-    if (ma.type == 'R') {
-        bool l1Hit = l1.read(ma.address, timestamp);
-        if (l1Hit) {
-            cycles += l1.accessLatency();
-            return;
-        }
-        // L1 miss → try L2
-        cycles += l1.accessLatency();
-        bool l2Hit = l2.read(ma.address, timestamp);
+    // A dirty L1 victim is written into L2; a dirty L2 victim goes to DRAM.
+    auto writebackL1Victim = [&](const AccessResult& r1) {
+        if (!(r1.evicted && r1.victimDirty)) return;
         cycles += l2.accessLatency();
-        if (!l2Hit) {
-            cycles += cfg_.memLatency; // go to DRAM
+        AccessResult r2 = l2.absorbWriteback(r1.victimAddr, timestamp);
+        if (r2.evicted && r2.victimDirty) {
+            cycles += cfg_.memLatency;
+            ++memWrites;
+        }
+    };
+
+    if (ma.type == 'R') {
+        AccessResult r1 = l1.read(ma.address, timestamp);
+        cycles += l1.accessLatency();
+        if (r1.hit) return;
+
+        writebackL1Victim(r1);
+        // L1 miss → try L2
+        AccessResult r2 = l2.read(ma.address, timestamp);
+        cycles += l2.accessLatency();
+        if (!r2.hit) cycles += cfg_.memLatency; // go to DRAM
+        if (r2.evicted && r2.victimDirty) {
+            cycles += cfg_.memLatency;
+            ++memWrites;
         }
     } else { // Write
-        bool l1Hit = l1.write(ma.address, timestamp);
-        if (l1Hit) {
-            cycles += l1.accessLatency();
+        AccessResult r1 = l1.write(ma.address, timestamp);
+        cycles += l1.accessLatency();
+        if (r1.hit) {
             if (cfg_.writePolicy == WritePolicy::WRITE_THROUGH) {
                 // Must propagate to L2
                 l2.write(ma.address, timestamp);
@@ -145,11 +158,13 @@ void Simulator::processAccess(const MemoryAccess& ma,
             return;
         }
         // L1 miss
-        cycles += l1.accessLatency();
-        bool l2Hit = l2.write(ma.address, timestamp);
+        writebackL1Victim(r1);
+        AccessResult r2 = l2.write(ma.address, timestamp);
         cycles += l2.accessLatency();
-        if (!l2Hit) {
+        if (!r2.hit) cycles += cfg_.memLatency;
+        if (r2.evicted && r2.victimDirty) {
             cycles += cfg_.memLatency;
+            ++memWrites;
         }
     }
 }
@@ -183,17 +198,19 @@ SimResult Simulator::run(const std::vector<MemoryAccess>& trace,
              cfg_.l2Latency, overridePolicy,
              cfg_.writePolicy, cfg_.writeAllocPolicy, cfg_.seed);
 
-    uint64_t cycles = 0;
-    uint64_t ts     = 0;
+    uint64_t cycles    = 0;
+    uint64_t memWrites = 0;
+    uint64_t ts        = 0;
 
     for (const auto& ma : trace)
-        processAccess(ma, l1, l2, ++ts, cycles);
+        processAccess(ma, l1, l2, ++ts, cycles, memWrites);
 
     SimResult result;
     result.policyName  = policyLabel;
     result.l1Stats     = l1.stats();
     result.l2Stats     = l2.stats();
     result.totalCycles = cycles;
+    result.memWrites   = memWrites;
     result.amat        = computeAMAT(result, cfg_);
 
     uint64_t idealCycles = static_cast<uint64_t>(trace.size()) * cfg_.l1Latency;
@@ -255,6 +272,7 @@ void Simulator::printResult(const SimResult& r) {
     statRow("Write Misses",    comma(r.l2Stats.writeMisses),Color::RED);
     statRow("Evictions",       comma(r.l2Stats.evictions), Color::YELLOW);
     statRow("Dirty Evictions", comma(r.l2Stats.dirtyEvict),Color::YELLOW);
+    statRow("Write-backs In",  comma(r.l2Stats.wbReceived),Color::YELLOW);
     statRow("Hit Rate",        pct(r.l2Stats.hitRate()),   Color::GREEN);
     statRow("Miss Rate",       pct(r.l2Stats.missRate()),  Color::RED);
     sectionFooter();
@@ -264,6 +282,7 @@ void Simulator::printResult(const SimResult& r) {
     statRow("AMAT (cycles)",         fix2(r.amat),           Color::CYAN);
     statRow("Total Cycles",          comma(r.totalCycles),   Color::CYAN);
     statRow("Stall Cycles",          comma(r.stallCycles),   Color::RED);
+    statRow("DRAM Write-backs",      comma(r.memWrites),     Color::YELLOW);
     if (r.runtimeMs > 0.0)
         statRow("Wall-Clock Runtime (ms)", fix2(r.runtimeMs),Color::MAGENTA);
     sectionFooter();

@@ -124,14 +124,17 @@ int Cache::selectVictim(CacheSet& s, uint64_t /*timestamp*/) {
 // ─────────────────────────────────────────────────────────────
 //  install  –  load a block into a way
 // ─────────────────────────────────────────────────────────────
-void Cache::install(CacheSet& s, int way, uint64_t tag,
-                    bool dirty, uint64_t timestamp)
+void Cache::install(CacheSet& s, uint32_t setIdx, int way, uint64_t tag,
+                    bool dirty, uint64_t timestamp, AccessResult& res)
 {
     CacheLine& line = s.lines[way];
 
     // Eviction bookkeeping
     if (line.valid) {
         ++stats_.evictions;
+        res.evicted     = true;
+        res.victimDirty = line.dirty;
+        res.victimAddr  = ((line.tag << indexBits_) | setIdx) << offsetBits_;
         if (line.dirty) ++stats_.dirtyEvict;
     }
 
@@ -148,37 +151,40 @@ void Cache::install(CacheSet& s, int way, uint64_t tag,
 // ─────────────────────────────────────────────────────────────
 //  read  –  simulate a read access
 // ─────────────────────────────────────────────────────────────
-bool Cache::read(uint64_t address, uint64_t timestamp) {
+AccessResult Cache::read(uint64_t address, uint64_t timestamp) {
     uint64_t tag; uint32_t setIdx, offset;
     decompose(address, tag, setIdx, offset);
 
     CacheSet& s   = sets_[setIdx];
     int        way = findLine(s, tag);
+    AccessResult res;
     ++stats_.reads;
 
     if (way >= 0) {
         // Hit
         ++stats_.readHits;
         updateLRU(s, way, timestamp);
-        return true;
+        res.hit = true;
+        return res;
     }
 
     // Miss – bring block in (always on read)
     ++stats_.readMisses;
     int victim = selectVictim(s, timestamp);
-    install(s, victim, tag, /*dirty=*/false, timestamp);
-    return false;
+    install(s, setIdx, victim, tag, /*dirty=*/false, timestamp, res);
+    return res;
 }
 
 // ─────────────────────────────────────────────────────────────
 //  write  –  simulate a write access
 // ─────────────────────────────────────────────────────────────
-bool Cache::write(uint64_t address, uint64_t timestamp) {
+AccessResult Cache::write(uint64_t address, uint64_t timestamp) {
     uint64_t tag; uint32_t setIdx, offset;
     decompose(address, tag, setIdx, offset);
 
     CacheSet& s   = sets_[setIdx];
     int        way = findLine(s, tag);
+    AccessResult res;
     ++stats_.writes;
 
     if (way >= 0) {
@@ -188,7 +194,8 @@ bool Cache::write(uint64_t address, uint64_t timestamp) {
         if (wPolicy_ == WritePolicy::WRITE_BACK)
             s.lines[way].dirty = true;
         // Write-through: data goes to next level (handled by Simulator)
-        return true;
+        res.hit = true;
+        return res;
     }
 
     // Miss
@@ -197,10 +204,33 @@ bool Cache::write(uint64_t address, uint64_t timestamp) {
     if (waPolicy_ == WriteAllocPolicy::WRITE_ALLOCATE) {
         // Fetch block, then update
         int victim = selectVictim(s, timestamp);
-        install(s, victim, tag, /*dirty=*/(wPolicy_ == WritePolicy::WRITE_BACK), timestamp);
+        install(s, setIdx, victim, tag,
+                /*dirty=*/(wPolicy_ == WritePolicy::WRITE_BACK), timestamp, res);
     }
     // No-write-allocate: write goes straight to next level, no fetch
-    return false;
+    return res;
+}
+
+// ─────────────────────────────────────────────────────────────
+//  absorbWriteback  –  dirty block arriving from the level above
+// ─────────────────────────────────────────────────────────────
+AccessResult Cache::absorbWriteback(uint64_t address, uint64_t timestamp) {
+    uint64_t tag; uint32_t setIdx, offset;
+    decompose(address, tag, setIdx, offset);
+
+    CacheSet& s   = sets_[setIdx];
+    int        way = findLine(s, tag);
+    AccessResult res;
+    ++stats_.wbReceived;
+
+    if (way >= 0) {
+        s.lines[way].dirty = true;
+        res.hit = true;
+        return res;
+    }
+    int victim = selectVictim(s, timestamp);
+    install(s, setIdx, victim, tag, /*dirty=*/true, timestamp, res);
+    return res;
 }
 
 // ─────────────────────────────────────────────────────────────
